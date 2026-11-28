@@ -6,7 +6,7 @@
   "author": "KADAM DIGITAL",
   "license": "UNLICENSED",
   "scripts": {
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "electron": "latest",
