@@ -1,0 +1,40 @@
+{
+  "name": "kadam-digital-shop-management",
+  "version": "1.0.0",
+  "description": "KADAM DIGITAL Shop Management Windows desktop app",
+  "main": "main.js",
+  "author": "KADAM DIGITAL",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "latest",
+    "electron-builder": "latest"
+  },
+  "build": {
+    "appId": "in.kadamdigital.shopmanagement",
+    "productName": "KADAM DIGITAL Shop Management",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
