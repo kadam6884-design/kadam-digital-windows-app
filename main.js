@@ -2,7 +2,6 @@
 const { app, BrowserWindow, shell } = require("electron");
 
 const WEBSITE_URL = "https://shambhupatil526-design.github.io/management-system/";
-const APP_ORIGIN = new URL(WEBSITE_URL).origin;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -14,7 +13,6 @@ function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: "#f3f6fc",
     title: "KADAM DIGITAL | Shop Management",
-
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -22,55 +20,62 @@ function createWindow() {
     }
   });
 
-  win.once("ready-to-show", () => {
-    win.show();
-  });
+  win.once("ready-to-show", () => win.show());
 
-  // PRINT POPUP + EXTERNAL LINKS
   win.webContents.setWindowOpenHandler(({ url }) => {
-
-    // Allow blank popup used by printReport()
-    if (url === "about:blank") {
+    if (url === "about:blank" || url === "") {
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
           autoHideMenuBar: true,
-          webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true
-          }
+          width: 1000,
+          height: 800
         }
       };
     }
 
-    // Allow popups only from the same website origin
-    try {
-      const popupOrigin = new URL(url).origin;
-
-      if (popupOrigin === APP_ORIGIN) {
-        return {
-          action: "allow",
-          overrideBrowserWindowOptions: {
-            autoHideMenuBar: true,
-            webPreferences: {
-              contextIsolation: true,
-              nodeIntegration: false,
-              sandbox: true
-            }
-          }
-        };
-      }
-    } catch (error) {
-      // Invalid URL: block it
-    }
-
-    // Open other external HTTP/HTTPS links in browser
     if (url.startsWith("https://") || url.startsWith("http://")) {
       shell.openExternal(url);
     }
 
     return { action: "deny" };
+  });
+
+  win.webContents.on("did-finish-load", () => {
+    win.webContents.executeJavaScript(`
+      (() => {
+        const password = document.getElementById("loginPassword");
+        if (!password || document.getElementById("windowsPasswordEye")) return;
+
+        const wrapper = document.createElement("div");
+        wrapper.style.position = "relative";
+        wrapper.style.width = "100%";
+
+        password.parentNode.insertBefore(wrapper, password);
+        wrapper.appendChild(password);
+
+        password.style.paddingRight = "48px";
+
+        const eye = document.createElement("button");
+        eye.id = "windowsPasswordEye";
+        eye.type = "button";
+        eye.innerHTML = "&#128065;";
+        eye.title = "Show password";
+        eye.style.cssText = "position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:transparent;cursor:pointer;font-size:21px;padding:5px;color:#344563;";
+
+        eye.addEventListener("click", () => {
+          const show = password.type === "password";
+          password.type = show ? "text" : "password";
+          eye.title = show ? "Hide password" : "Show password";
+        });
+
+        wrapper.appendChild(eye);
+      })();
+    `).catch(() => {});
+  });
+
+  win.webContents.on("did-create-window", (child) => {
+    child.setMenuBarVisibility(false);
   });
 
   win.loadURL(WEBSITE_URL);
@@ -80,14 +85,10 @@ app.whenReady().then(() => {
   createWindow();
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  if (process.platform !== "darwin") app.quit();
 });
