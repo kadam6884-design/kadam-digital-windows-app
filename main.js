@@ -1,5 +1,5 @@
 
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, shell, ipcMain } = require("electron");
 
 const WEBSITE_URL = "https://shambhupatil526-design.github.io/management-system/";
 
