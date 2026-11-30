@@ -19,9 +19,10 @@
       "output": "dist"
     },
     "files": [
-      "main.js",
-      "package.json"
-    ],
+  "main.js",
+  "preload.js",
+  "package.json"
+],
     "win": {
       "target": [
         {
