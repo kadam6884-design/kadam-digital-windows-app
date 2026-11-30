@@ -1,7 +1,5 @@
 
-const { app, BrowserWindow, shell, dialog } = require("electron");
-const fs = require("fs/promises");
-const path = require("path");
+const { app, BrowserWindow, shell } = require("electron");
 
 const WEBSITE_URL = "https://shambhupatil526-design.github.io/management-system/";
 
@@ -157,6 +155,160 @@ function installWindowsAccountTools(win) {
   `).catch(() => {});
 }
 
+function installWindowsEditTools(win) {
+  win.webContents.executeJavaScript(`
+    (() => {
+      if (window.__kadamEditToolsInstalled) return;
+      window.__kadamEditToolsInstalled = true;
+
+      const makeInput = (label, value, type) => {
+        const wrap = document.createElement("label");
+        wrap.style.cssText = "display:block;font-size:13px;font-weight:600;color:#344563;margin:10px 0";
+
+        const text = document.createElement("div");
+        text.textContent = label;
+        text.style.marginBottom = "5px";
+
+        const input = document.createElement("input");
+        input.type = type || "text";
+        input.value = value == null ? "" : String(value);
+        input.style.cssText = "width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccd3df;border-radius:7px;font-size:14px";
+
+        wrap.appendChild(text);
+        wrap.appendChild(input);
+        return { wrap, input };
+      };
+
+      document.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-edit-record]");
+        if (!button || window.__kadamEditReplay) return;
+
+        const session = JSON.parse(localStorage.getItem("printflowLoginSession") || "null");
+        if (session?.role !== "admin") return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        let key = button.dataset.recordKey;
+        if (key === "jobs") key = "printflowJobWorks";
+        if (key === "orders") key = "printflowOrders";
+
+        const recordId = button.dataset.editRecord;
+        let records;
+
+        try {
+          records = JSON.parse(localStorage.getItem(key) || "[]");
+        } catch {
+          alert("Record data could not be read.");
+          return;
+        }
+
+        const index = records.findIndex(item =>
+          String(item.orderId || item.jobWorkId) === String(recordId)
+        );
+
+        if (index < 0) {
+          alert("Record not found in this Windows app.");
+          return;
+        }
+
+        const record = records[index];
+        const banners = record.banners || record.items || [];
+        const isJob = key === "printflowJobWorks";
+
+        const overlay = document.createElement("div");
+        overlay.style.cssText = "position:fixed;inset:0;background:#0009;z-index:999999;display:flex;align-items:center;justify-content:center;padding:18px;font-family:Arial";
+
+        const panel = document.createElement("div");
+        panel.style.cssText = "background:#fff;width:100%;max-width:650px;max-height:90vh;overflow:auto;padding:24px;border-radius:13px;box-shadow:0 15px 50px #0005";
+
+        const heading = document.createElement("h2");
+        heading.textContent = isJob ? "Edit Job Work" : "Edit Banner Order";
+        heading.style.cssText = "margin:0 0 16px;color:#172b4d";
+        panel.appendChild(heading);
+
+        const fields = [];
+        const add = (label, value, type) => {
+          const field = makeInput(label, value, type);
+          panel.appendChild(field.wrap);
+          fields.push(field.input);
+        };
+
+        add("Customer Name", record.customerName || record.customer || "");
+        add("Mobile Number", record.mobile || record.mobileNumber || "");
+        add("Date", record.date || "", "text");
+        add("File / Design Name", record.fileName || record.designName || "");
+
+        banners.forEach((banner, i) => {
+          const section = document.createElement("h3");
+          section.textContent = "Banner " + (i + 1);
+          section.style.cssText = "margin:20px 0 8px;color:#172b4d;border-bottom:1px solid #ddd;padding-bottom:7px";
+          panel.appendChild(section);
+
+          add("Media Type", banner.mediaType || banner.material || banner.type || "Regular");
+          add("Width (ft)", banner.width || "");
+          add("Height (ft)", banner.height || "");
+          add("Quantity", banner.quantity || "");
+          add("Rate", banner.rate || "");
+
+          if (!isJob) add("Pasting Amount", banner.pastingAmount || banner.pastingRate || "0");
+        });
+
+        const message = document.createElement("p");
+        message.style.cssText = "color:#c33;font-size:13px";
+        panel.appendChild(message);
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "display:flex;justify-content:flex-end;gap:10px;margin-top:20px";
+
+        const cancel = document.createElement("button");
+        cancel.textContent = "Cancel";
+        cancel.style.cssText = "padding:11px 18px;border:1px solid #ccc;background:white;border-radius:7px;cursor:pointer";
+
+        const save = document.createElement("button");
+        save.textContent = "Save Changes";
+        save.style.cssText = "padding:11px 18px;border:0;background:#172b4d;color:white;border-radius:7px;cursor:pointer";
+
+        actions.append(cancel, save);
+        panel.appendChild(actions);
+        overlay.appendChild(panel);
+        document.body.appendChild(overlay);
+
+        cancel.onclick = () => overlay.remove();
+
+        save.onclick = () => {
+          const values = fields.map(input => input.value);
+          if (values.some(value => value.trim() === "")) {
+            message.textContent = "Please fill all fields.";
+            return;
+          }
+
+          const originalPrompt = window.prompt;
+          let promptIndex = 0;
+
+          window.prompt = () => values[promptIndex++] ?? "";
+
+          window.__kadamEditReplay = true;
+          button.dataset.recordKey = key;
+
+          try {
+            button.dispatchEvent(new MouseEvent("click", {
+              bubbles: true,
+              cancelable: true,
+              view: window
+            }));
+          } finally {
+            window.prompt = originalPrompt;
+            window.__kadamEditReplay = false;
+          }
+
+          overlay.remove();
+        };
+      }, true);
+    })();
+  `).catch(() => {});
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -197,6 +349,7 @@ function createWindow() {
 
   win.webContents.on("did-finish-load", () => {
     installWindowsAccountTools(win);
+    installWindowsEditTools(win);
 
     win.webContents.executeJavaScript(`
       (() => {
@@ -231,49 +384,6 @@ function createWindow() {
 
   win.webContents.on("did-create-window", (child) => {
     child.setMenuBarVisibility(false);
-
-    let printing = false;
-
-    const installPrintHandler = () => {
-      child.webContents.executeJavaScript(`
-        (() => {
-          if (window.__kadamPrintInstalled) return;
-          window.__kadamPrintInstalled = true;
-          window.print = () => {
-            document.title = "__KADAM_PRINT_REQUEST__";
-          };
-        })();
-      `).catch(() => {});
-    };
-
-    child.webContents.on("dom-ready", installPrintHandler);
-    child.webContents.on("did-finish-load", installPrintHandler);
-
-    child.webContents.on("page-title-updated", async (event, title) => {
-      if (title !== "__KADAM_PRINT_REQUEST__" || printing) return;
-
-      event.preventDefault();
-      printing = true;
-
-      try {
-        const pdf = await child.webContents.printToPDF({
-          printBackground: true,
-          preferCSSPageSize: true
-        });
-
-        const filePath = path.join(
-          app.getPath("temp"),
-          "KADAM-DIGITAL-Print-Preview.pdf"
-        );
-
-        await fs.writeFile(filePath, pdf);
-        await shell.openPath(filePath);
-      } catch (error) {
-        dialog.showErrorBox("Print Preview Error", error.message);
-      } finally {
-        printing = false;
-      }
-    });
   });
 
   win.loadURL(WEBSITE_URL);
