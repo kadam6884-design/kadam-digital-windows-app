@@ -1,10 +1,75 @@
 
 const { app, BrowserWindow, shell, ipcMain } = require("electron");
+const fs = require("fs");
+const path = require("path");
 
 const WEBSITE_URL = "https://shambhupatil526-design.github.io/management-system/";
 
 const SUPABASE_URL = "https://vmmabixqtnmeijyhhqmu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_MgGuckOn578rxz5BfryCZA_R1At9k2A";
+
+// CHROME PRINT HANDLER
+ipcMain.handle("kadam-open-chrome-print", async (event, html) => {
+  if (typeof html !== "string" || !html.trim()) {
+    throw new Error("Print report is empty.");
+  }
+
+  const filePath = path.join(
+    app.getPath("temp"),
+    `kadam-print-${Date.now()}.html`
+  );
+
+  fs.writeFileSync(filePath, html, "utf8");
+
+  const error = await shell.openPath(filePath);
+
+  if (error) {
+    throw new Error(error);
+  }
+
+  return true;
+});
+
+// WINDOWS PRINT TOOLS
+function installWindowsPrintTools(win) {
+  win.webContents.executeJavaScript(`
+    (() => {
+      if (window.__kadamChromePrintInstalled) return;
+      window.__kadamChromePrintInstalled = true;
+
+      const originalOpen = window.open.bind(window);
+
+      window.open = function(url, target, features) {
+        if (url === "" || url === "about:blank" || url == null) {
+          let reportHTML = "";
+
+          return {
+            document: {
+              write(content) {
+                reportHTML += String(content);
+              },
+              close() {
+                if (!window.kadamPrint) {
+                  alert("Print service not available. Please restart the app.");
+                  return;
+                }
+
+                window.kadamPrint.open(reportHTML).catch(error => {
+                  alert("Print Error: " + error.message);
+                });
+              }
+            },
+            focus() {},
+            close() {},
+            print() {}
+          };
+        }
+
+        return originalOpen(url, target, features);
+      };
+    })();
+  `).catch(() => {});
+}
 
 function installWindowsAccountTools(win) {
   win.webContents.executeJavaScript(`
@@ -320,6 +385,7 @@ function createWindow() {
     backgroundColor: "#f3f6fc",
     title: "KADAM DIGITAL | Shop Management",
     webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
@@ -350,6 +416,7 @@ function createWindow() {
   win.webContents.on("did-finish-load", () => {
     installWindowsAccountTools(win);
     installWindowsEditTools(win);
+    installWindowsPrintTools(win);
 
     win.webContents.executeJavaScript(`
       (() => {
