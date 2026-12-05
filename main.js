@@ -4,33 +4,22 @@ const fs = require("fs");
 const path = require("path");
 
 const WEBSITE_URL = "https://shambhupatil526-design.github.io/management-system/";
-
 const SUPABASE_URL = "https://vmmabixqtnmeijyhhqmu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_MgGuckOn578rxz5BfryCZA_R1At9k2A";
 
-// CHROME PRINT HANDLER
 ipcMain.handle("kadam-open-chrome-print", async (event, html) => {
   if (typeof html !== "string" || !html.trim()) {
     throw new Error("Print report is empty.");
   }
 
-  const filePath = path.join(
-    app.getPath("temp"),
-    `kadam-print-${Date.now()}.html`
-  );
-
+  const filePath = path.join(app.getPath("temp"), `kadam-print-${Date.now()}.html`);
   fs.writeFileSync(filePath, html, "utf8");
 
   const error = await shell.openPath(filePath);
-
-  if (error) {
-    throw new Error(error);
-  }
-
+  if (error) throw new Error(error);
   return true;
 });
 
-// WINDOWS PRINT TOOLS
 function installWindowsPrintTools(win) {
   win.webContents.executeJavaScript(`
     (() => {
@@ -151,7 +140,7 @@ function installWindowsAccountTools(win) {
             }
 
             overlay.remove();
-            alert("Username changed successfully. Use your new username next time you log in.");
+            alert("Username changed successfully.");
           };
         }
 
@@ -302,7 +291,7 @@ function installWindowsEditTools(win) {
         add("Customer Name", record.customerName || record.customer || "");
         add("Mobile Number", record.mobile || record.mobileNumber || "");
         add("Date", record.date || "", "text");
-        add("File / Design Name", record.fileName || record.designName || "");
+        add("File / Design Name", record.file || record.fileName || record.designName || "");
 
         banners.forEach((banner, i) => {
           const section = document.createElement("h3");
@@ -310,13 +299,13 @@ function installWindowsEditTools(win) {
           section.style.cssText = "margin:20px 0 8px;color:#172b4d;border-bottom:1px solid #ddd;padding-bottom:7px";
           panel.appendChild(section);
 
-          add("Media Type", banner.mediaType || banner.material || banner.type || "Regular");
-          add("Width (ft)", banner.width || "");
-          add("Height (ft)", banner.height || "");
-          add("Quantity", banner.quantity || "");
-          add("Rate", banner.rate || "");
+          add("Media Type", banner.media || banner.mediaType || banner.material || banner.type || "");
+          add("Width (ft)", banner.width ?? "");
+          add("Height (ft)", banner.height ?? "");
+          add("Quantity", banner.quantity ?? "");
+          add("Rate", banner.rate ?? "");
 
-          if (!isJob) add("Pasting Amount", banner.pastingAmount || banner.pastingRate || "0");
+          if (!isJob) add("Pasting Amount", banner.pasting ?? banner.pastingAmount ?? banner.pastingRate ?? "0");
         });
 
         const message = document.createElement("p");
@@ -354,7 +343,7 @@ function installWindowsEditTools(win) {
           window.prompt = () => values[promptIndex++] ?? "";
 
           window.__kadamEditReplay = true;
-          button.dataset.recordKey = key;
+          button.dataset.recordKey = key === "printflowJobWorks" ? "jobs" : "orders";
 
           try {
             button.dispatchEvent(new MouseEvent("click", {
@@ -370,6 +359,250 @@ function installWindowsEditTools(win) {
           overlay.remove();
         };
       }, true);
+    })();
+  `).catch(() => {});
+}
+
+function installWindowsPaymentTools(win) {
+  win.webContents.executeJavaScript(`
+    (() => {
+      if (window.__kadamPaymentToolsInstalled) return;
+      window.__kadamPaymentToolsInstalled = true;
+
+      const read = key => {
+        try { return JSON.parse(localStorage.getItem(key) || "[]"); }
+        catch { return []; }
+      };
+
+      const writeLocal = (key, data) => {
+        localStorage.setItem(key, JSON.stringify(data));
+      };
+
+      const money = value => "₹" + Number(value || 0).toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+
+      const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+      })[c]);
+
+      const isAdmin = () => {
+        try {
+          return JSON.parse(localStorage.getItem("printflowLoginSession") || "null")?.role === "admin";
+        } catch { return false; }
+      };
+
+      const orderFor = payment => {
+        const all = [
+          ...read("printflowOrders"),
+          ...read("printflowJobWorks")
+        ];
+        return all.find(x => String(x.orderId || x.jobWorkId) === String(payment.recordId));
+      };
+
+      function addPaymentActions() {
+        if (!isAdmin()) return;
+
+        const heading = [...document.querySelectorAll("h3")]
+          .find(x => x.textContent.trim() === "Payment History");
+
+        if (!heading) return;
+
+        const panel = heading.closest(".panel");
+        const table = panel?.querySelector("table");
+        if (!table) return;
+
+        const headRow = table.querySelector("thead tr");
+        if (headRow && !headRow.querySelector(".kadam-payment-action-head")) {
+          const th = document.createElement("th");
+          th.className = "kadam-payment-action-head";
+          th.textContent = "Actions";
+          headRow.appendChild(th);
+        }
+
+        const rows = [...table.querySelectorAll("tbody tr")];
+        const history = read("printflowPayments").slice().reverse();
+
+        rows.forEach((row, index) => {
+          if (row.querySelector(".kadam-payment-actions")) return;
+
+          const payment = history[index];
+          if (!payment) return;
+
+          const td = document.createElement("td");
+          td.className = "kadam-payment-actions";
+          td.innerHTML = \`
+            <button type="button" data-kadam-payment-edit="\${escapeHTML(payment.paymentId)}">Edit</button>
+            <button type="button" data-kadam-payment-delete="\${escapeHTML(payment.paymentId)}">Delete</button>
+          \`;
+          row.appendChild(td);
+        });
+      }
+
+      function showOrderDetails() {
+        const select = document.querySelector('#paymentForm select[name="record"]');
+        const info = document.getElementById("paymentInfo");
+        if (!select || !info || select.dataset.kadamDetailsInstalled) return;
+
+        select.dataset.kadamDetailsInstalled = "1";
+
+        const render = () => {
+          const value = select.value;
+          if (!value) return;
+
+          const [kind, recordId] = value.split("|");
+          const key = kind === "jobs" ? "printflowJobWorks" : "printflowOrders";
+          const record = read(key).find(x => String(x.orderId || x.jobWorkId) === String(recordId));
+          if (!record) return;
+
+          const banners = record.banners || [];
+          const details = banners.map((b, i) => \`
+            <div style="padding:9px;margin:8px 0;background:#f4f7fc;border-radius:7px">
+              <strong>Banner \${i + 1}</strong><br>
+              Media: \${escapeHTML(b.media || b.mediaType || b.material || "-")}<br>
+              Size: \${escapeHTML(b.width)} × \${escapeHTML(b.height)} ft<br>
+              Quantity: \${escapeHTML(b.quantity)}<br>
+              Area: \${escapeHTML(b.area)} sq.ft<br>
+              Rate: \${money(b.rate)}<br>
+              Amount: \${money(b.amount)}
+            </div>
+          \`).join("");
+
+          const extra = document.createElement("div");
+          extra.id = "kadamExtraOrderDetails";
+          extra.style.cssText = "margin-top:12px;padding:12px;border:1px solid #dce3ed;border-radius:9px;background:#fff";
+          extra.innerHTML = \`
+            <strong>Order Details</strong>
+            <div style="margin-top:7px;line-height:1.8">
+              Design Name: \${escapeHTML(record.file || record.fileName || "-")}<br>
+              Mobile: \${escapeHTML(record.mobile || "-")}<br>
+              Order Date: \${escapeHTML(record.date || "-")}<br>
+              Total: \${money(record.total)}<br>
+              Received: \${money(record.received)}<br>
+              Discount: \${money(record.discount)}<br>
+              Balance: \${money(record.balance)}
+            </div>
+            \${details}
+          \`;
+
+          document.getElementById("kadamExtraOrderDetails")?.remove();
+          info.appendChild(extra);
+        };
+
+        select.addEventListener("change", () => setTimeout(render, 0));
+        if (select.value) render();
+      }
+
+      document.addEventListener("click", event => {
+        const edit = event.target.closest("[data-kadam-payment-edit]");
+        const del = event.target.closest("[data-kadam-payment-delete]");
+        if (!edit && !del) return;
+
+        if (!isAdmin()) return alert("Admin permission required.");
+
+        const paymentId = (edit || del).dataset.kadamPaymentEdit ||
+          (edit || del).dataset.kadamPaymentDelete;
+
+        const history = read("printflowPayments");
+        const index = history.findIndex(x => String(x.paymentId) === String(paymentId));
+        if (index < 0) return alert("Payment not found.");
+
+        const payment = history[index];
+        const record = orderFor(payment);
+        if (!record) return alert("Linked order not found. No changes made.");
+
+        const orderKey = record.jobWorkId ? "printflowJobWorks" : "printflowOrders";
+        const orderId = record.orderId || record.jobWorkId;
+        const allOrders = read(orderKey);
+        const orderIndex = allOrders.findIndex(x => String(x.orderId || x.jobWorkId) === String(orderId));
+        if (orderIndex < 0) return alert("Linked order not found.");
+
+        const originalAmount = Number(payment.amount || 0);
+        const originalDiscount = Number(payment.discount || 0);
+
+        if (del) {
+          if (!confirm("Delete this payment entry? Linked order totals will also be adjusted.")) return;
+
+          const nextReceived = Math.max(0, Number(record.received || 0) - originalAmount);
+          const nextDiscount = Math.max(0, Number(record.discount || 0) - originalDiscount);
+          const nextBalance = Math.max(0, Number(record.total || 0) - nextReceived - nextDiscount);
+
+          allOrders[orderIndex] = {
+            ...allOrders[orderIndex],
+            received: nextReceived,
+            discount: nextDiscount,
+            balance: nextBalance,
+            status: nextBalance <= 0 ? "Paid" : "Pending"
+          };
+
+          history.splice(index, 1);
+          writeLocal(orderKey, allOrders);
+          writeLocal("printflowPayments", history);
+          alert("Payment removed locally. Please verify cloud sync before relying on this change.");
+          location.reload();
+          return;
+        }
+
+        const amountText = prompt("Received Amount:", String(originalAmount));
+        if (amountText === null) return;
+        const discountText = prompt("Discount Amount:", String(originalDiscount));
+        if (discountText === null) return;
+
+        const newAmount = Number(amountText);
+        const newDiscount = Number(discountText);
+
+        if (!Number.isFinite(newAmount) || newAmount < 0 ||
+            !Number.isFinite(newDiscount) || newDiscount < 0) {
+          return alert("Enter valid non-negative amounts.");
+        }
+
+        const deltaAmount = newAmount - originalAmount;
+        const deltaDiscount = newDiscount - originalDiscount;
+
+        const nextReceived = Number(record.received || 0) + deltaAmount;
+        const nextDiscount = Number(record.discount || 0) + deltaDiscount;
+        const nextBalance = Number(record.total || 0) - nextReceived - nextDiscount;
+
+        if (nextReceived < 0 || nextDiscount < 0 || nextBalance < -0.001) {
+          return alert("Updated amounts exceed the available order total. No changes made.");
+        }
+
+        const mode = prompt("Payment Mode:", payment.mode || "Cash");
+        if (mode === null) return;
+        const date = prompt("Payment Date (YYYY-MM-DD):", payment.date || "");
+        if (date === null) return;
+
+        history[index] = {
+          ...payment,
+          amount: newAmount,
+          discount: newDiscount,
+          mode,
+          date
+        };
+
+        allOrders[orderIndex] = {
+          ...allOrders[orderIndex],
+          received: nextReceived,
+          discount: nextDiscount,
+          balance: Math.max(0, nextBalance),
+          status: nextBalance <= 0.001 ? "Paid" : "Pending"
+        };
+
+        writeLocal(orderKey, allOrders);
+        writeLocal("printflowPayments", history);
+        alert("Payment updated locally. Please verify cloud sync before relying on this change.");
+        location.reload();
+      });
+
+      const observer = new MutationObserver(() => {
+        addPaymentActions();
+        showOrderDetails();
+      });
+
+      observer.observe(document.body, { childList: true, subtree: true });
+      addPaymentActions();
+      showOrderDetails();
     })();
   `).catch(() => {});
 }
@@ -417,6 +650,7 @@ function createWindow() {
     installWindowsAccountTools(win);
     installWindowsEditTools(win);
     installWindowsPrintTools(win);
+    installWindowsPaymentTools(win);
 
     win.webContents.executeJavaScript(`
       (() => {
@@ -449,7 +683,7 @@ function createWindow() {
     `).catch(() => {});
   });
 
-  win.webContents.on("did-create-window", (child) => {
+  win.webContents.on("did-create-window", child => {
     child.setMenuBarVisibility(false);
   });
 
